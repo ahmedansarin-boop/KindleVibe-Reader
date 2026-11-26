@@ -1,7 +1,6 @@
 package com.kindlevibe.reader.data.db.entities
 
 import androidx.room.Entity
-import androidx.room.ForeignKey
 import androidx.room.Ignore
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -12,7 +11,7 @@ import androidx.room.PrimaryKey
 )
 data class BookEntity(
     @PrimaryKey val id: String,           // UUID string
-    val uri: String,                       // SAF content:// URI string
+    val uri: String,                       // Original or local file URI
     val title: String?,
     val author: String?,
     val lastReadAt: Long = 0L,
@@ -24,47 +23,9 @@ data class BookEntity(
     val lastProgress: Double? = null,
     val fileType: String = "epub",         // "epub" or "pdf"
     val lastReadPage: Int = 0,            // PDF: 0 = never opened
-    val lastFontSize: Float = 0f,          // 0f = use default (16f)
-    val lastTheme: String = "",            // "" = use default ("day")
+    val lastFontSize: Float = 0f,          // 0f = use default
+    val lastTheme: String = "",            // "" = use default
 ) {
     @Ignore
     var coverPath: String? = null
 }
-
-@Entity(
-    tableName = "bookmarks",
-    foreignKeys = [ForeignKey(
-        entity = BookEntity::class,
-        parentColumns = ["id"],
-        childColumns = ["bookId"],
-        onDelete = ForeignKey.CASCADE
-    )],
-    indices = [Index(value = ["bookId", "progression"])]
-)
-data class BookmarkEntity(
-    @PrimaryKey val id: String,           // UUID string
-    val bookId: String,
-    val locatorJson: String,
-    val progression: Double?,
-    val label: String?,
-    val createdAt: Long                    // epoch ms
-)
-
-@Entity(
-    tableName = "reading_sessions",
-    foreignKeys = [ForeignKey(
-        entity = BookEntity::class,
-        parentColumns = ["id"],
-        childColumns = ["bookId"],
-        onDelete = ForeignKey.CASCADE
-    )],
-    indices = [Index(value = ["bookId"])]
-)
-data class ReadingSessionEntity(
-    @PrimaryKey val id: String,
-    val bookId: String,
-    val openedAt: Long,
-    val closedAt: Long?,
-    val startProgress: Double?,
-    val endProgress: Double?
-)

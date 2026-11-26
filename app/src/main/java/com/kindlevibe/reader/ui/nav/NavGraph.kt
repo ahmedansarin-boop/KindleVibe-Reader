@@ -6,13 +6,11 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kindlevibe.reader.ui.screens.AboutScreen
 import com.kindlevibe.reader.ui.screens.LibraryScreen
 import com.kindlevibe.reader.ui.screens.PdfReaderScreen
 import com.kindlevibe.reader.ui.screens.ReaderScreen
 import com.kindlevibe.reader.ui.screens.SettingsScreen
-import com.kindlevibe.reader.viewmodel.LibraryViewModel
 
 @Composable
 fun NavGraph(
@@ -33,13 +31,7 @@ fun NavGraph(
             arguments = listOf(navArgument("bookId") { nullable = false })
         ) { backStackEntry ->
             val bookId = backStackEntry.arguments?.getString("bookId") ?: return@composable
-            val libraryViewModel: LibraryViewModel = viewModel(
-                navController.getBackStackEntry(Routes.Library.route)!!
-            )
-            val book = libraryViewModel.getBookById(bookId)
-            book?.let {
-                PdfReaderScreen(book = it, navController = navController)
-            }
+            PdfReaderScreen(bookId = bookId, navController = navController)
         }
         composable(
             route = Routes.Reader.route,

@@ -18,6 +18,8 @@ app/build/
 google-services.json
 
 # Temporary & test files
+.kotlin/
+*.hprof
 tmp_*/
 *.epub
 *.b64
@@ -26,4 +28,22 @@ tmp_*/
 *.db
 tools/
 after_*.xml
+b3_*.xml
+b4_*.xml
+back_to_library.xml
+bookmark*.xml
+check_*.xml
+current_after_launch.xml
+f_*.xml
+library_*.xml
+overlay*.xml
+phase6_*.xml
+picker*.xml
+reader*.xml
+retest_*.xml
+search_*.xml
+seed_*.xml
+window_dump*.xml
+libscreen.png
+readertap.png
 automation-test-*

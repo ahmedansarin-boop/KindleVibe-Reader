@@ -33,7 +33,8 @@ object SmartReflowEngine {
             if (t.isBlank())                          { result.add(""); continue }
             if (t.matches(Regex("^\\d{1,4}$")))       continue  // page numbers
             if (t.length < 60 && (freq[t] ?: 0) >= 3) continue  // headers/footers
-            result.add(if (t.endsWith("-")) t.dropLast(1) else t)
+            // Keep trailing hyphen so joinBrokenLines can merge split words without spaces.
+            result.add(t)
         }
         return result
     }
@@ -51,8 +52,15 @@ object SmartReflowEngine {
                 }
                 continue
             }
-            val prev = current.toString().trimEnd()
-            val prevEndedWithHyphen = prev.endsWith("-")
+            if (isStrongHeading(line)) {
+                if (current.isNotBlank()) {
+                    result.add(current.toString().trim())
+                    current.clear()
+                }
+                result.add(line)
+                continue
+            }
+            val prevEndedWithHyphen = current.isNotEmpty() && current[current.length - 1] == '-'
 
             when {
                 prevEndedWithHyphen -> {
@@ -100,10 +108,18 @@ object SmartReflowEngine {
         return blocks
     }
 
+    private fun isStrongHeading(line: String): Boolean {
+        if (line.length > 65 || line.isBlank()) return false
+        val hasLetter = line.any { it.isLetter() }
+        val allCaps = hasLetter && line.all { !it.isLetter() || it.isUpperCase() }
+        return allCaps || line.matches(
+            Regex("^(Chapter|CHAPTER|Part|PART|Preface|PREFACE|Prologue|PROLOGUE|Epilogue|EPILOGUE)\\b.*")
+        )
+    }
+
     private fun isHeading(line: String): Boolean {
-        if (line.length > 65) return false
-        return line.all { it.isUpperCase() || it.isWhitespace() || it.isDigit() }
-            || line.matches(Regex("^(Chapter|CHAPTER|Part|PART|Preface|PREFACE|Prologue|Epilogue).*"))
+        if (line.length > 65 || line.isBlank()) return false
+        return isStrongHeading(line)
             || (line.length < 40 && !line.contains(".")
                 && line.first().isUpperCase()
                 && line.none { it == ',' })

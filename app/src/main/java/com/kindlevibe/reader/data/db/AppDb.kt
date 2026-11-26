@@ -8,8 +8,8 @@ import com.kindlevibe.reader.data.db.entities.BookEntity
 
 @Database(
     entities = [BookEntity::class, BookmarkEntity::class],
-    version = 8,
-    exportSchema = false
+    version = 9,
+    exportSchema = true
 )
 abstract class AppDb : RoomDatabase() {
     abstract fun bookDao(): BookDao
@@ -25,9 +25,9 @@ abstract class AppDb : RoomDatabase() {
                     AppDb::class.java,
                     "kindlevibe.db"
                 )
-                .fallbackToDestructiveMigration()
-                .build()
-                .also { INSTANCE = it }
+                    .addMigrations(Migrations.MIGRATION_8_9)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

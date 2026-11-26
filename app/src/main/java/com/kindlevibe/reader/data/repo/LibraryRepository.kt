@@ -1,21 +1,15 @@
 package com.kindlevibe.reader.data.repo
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.kindlevibe.reader.core.Result
 import com.kindlevibe.reader.data.db.BookDao
 import com.kindlevibe.reader.data.db.entities.BookEntity
-import com.kindlevibe.reader.reader.ReadiumInit
-import java.io.File
-import java.io.FileOutputStream
+import com.tom_roush.pdfbox.pdmodel.PDDocument
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
-import com.tom_roush.pdfbox.pdmodel.PDDocument
-import org.readium.r2.shared.publication.services.cover
-import org.readium.r2.shared.util.AbsoluteUrl
-import org.readium.r2.shared.util.Try
-import org.readium.r2.shared.util.toUrl
 
 class LibraryRepository(
     private val bookDao: BookDao,
@@ -25,59 +19,39 @@ class LibraryRepository(
 
     suspend fun importBook(uri: Uri): Result<BookEntity> {
         return try {
-            // Persist SAF permission across reboots
-            context.contentResolver.takePersistableUriPermission(
-                uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
 
-            // Check for duplicate
             val uriStr = uri.toString()
             val existing = bookDao.getByUri(uriStr)
             if (existing != null) return Result.Success(existing)
 
-            val mimeType = context.contentResolver.getType(uri)
-            val fileType = if (mimeType == "application/pdf") "pdf" else "epub"
-
-            if (fileType == "pdf") {
-                // PDF import: extract metadata, no cover
-                val fileName = resolveDisplayName(uri) ?: "document.pdf"
-                var pdfTitle = fileName.removeSuffix(".pdf")
-                var pdfAuthor: String? = null
-                try {
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        PDDocument.load(stream).use { doc ->
-                            val info = doc.documentInformation
-                            info?.title?.takeIf { it.isNotBlank() }?.let { pdfTitle = it }
-                            pdfAuthor = info?.author?.takeIf { it.isNotBlank() }
-                        }
-                    }
-                } catch (_: Exception) { /* use filename as title */ }
-
-                val book = BookEntity(
-                    id = UUID.randomUUID().toString(),
-                    uri = uriStr,
-                    title = pdfTitle,
-                    author = pdfAuthor,
-                    lastReadAt = 0L,
-                    addedAt = System.currentTimeMillis(),
-                    progress = 0.0,
-                    readingTimeSeconds = 0L,
-                    lastOpenedAt = null,
-                    lastLocatorJson = null,
-                    lastProgress = null,
-                    fileType = "pdf"
+            val displayName = resolveDisplayName(uri)
+            val fileType = detectFileType(uri, displayName)
+                ?: return Result.Error(
+                    IllegalArgumentException("Unsupported file format. Please choose an EPUB or PDF file.")
                 )
-                bookDao.insert(book)
-                return Result.Success(book)
+
+            val bookId = UUID.randomUUID().toString()
+            val localFile = BookStorage.copyUriToLocal(context, uri, bookId, fileType)
+                ?: return Result.Error(IllegalStateException("Couldn't read the selected file."))
+            val readableUri = Uri.fromFile(localFile)
+
+            val (title, author) = if (fileType == "pdf") {
+                extractPdfMetadata(readableUri, displayName)
+            } else {
+                (displayName?.removeSuffix(".epub") ?: "Untitled Book") to null
             }
 
-            // EPUB import
-            val title = resolveDisplayName(uri)
             val book = BookEntity(
-                id = UUID.randomUUID().toString(),
+                id = bookId,
                 uri = uriStr,
                 title = title,
-                author = null,
+                author = author,
                 lastReadAt = 0L,
                 addedAt = System.currentTimeMillis(),
                 progress = 0.0,
@@ -85,11 +59,47 @@ class LibraryRepository(
                 lastOpenedAt = null,
                 lastLocatorJson = null,
                 lastProgress = null,
-                fileType = "epub"
+                fileType = fileType
             )
             bookDao.insert(book)
-            book.coverPath = extractAndSaveCover(uri = uri, bookId = book.id)
+            book.coverPath = if (fileType == "pdf") {
+                BookStorage.extractPdfCover(context, readableUri, bookId)
+            } else {
+                BookStorage.extractEpubCover(context, readableUri, bookId)
+            }
             Result.Success(book)
+        } catch (e: Exception) {
+            Result.Error(e)
+        }
+    }
+
+    suspend fun relinkBook(bookId: String, newUri: Uri): Result<BookEntity> {
+        return try {
+            val existing = bookDao.getById(bookId)
+                ?: return Result.Error(IllegalStateException("Book record not found."))
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    newUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            val localFile = BookStorage.copyUriToLocal(context, newUri, existing.id, existing.fileType)
+                ?: return Result.Error(IllegalStateException("Couldn't read the selected file."))
+            val readableUri = Uri.fromFile(localFile)
+            val newUriStr = newUri.toString()
+            if (bookDao.getByUri(newUriStr) == null) {
+                bookDao.updateUri(existing.id, newUriStr)
+            } else {
+                bookDao.updateUri(existing.id, readableUri.toString())
+            }
+            val coverPath = if (existing.fileType == "pdf") {
+                BookStorage.extractPdfCover(context, readableUri, existing.id)
+            } else {
+                BookStorage.extractEpubCover(context, readableUri, existing.id)
+            }
+            val updated = bookDao.getById(existing.id) ?: existing
+            updated.coverPath = coverPath
+            Result.Success(updated)
         } catch (e: Exception) {
             Result.Error(e)
         }
@@ -97,45 +107,50 @@ class LibraryRepository(
 
     suspend fun removeBook(id: String) {
         bookDao.deleteById(id)
+        BookStorage.deleteBookAssets(context, id)
     }
 
     suspend fun markOpened(id: String) {
         bookDao.updateLastRead(id, System.currentTimeMillis())
     }
 
-    private fun resolveDisplayName(uri: Uri): String? {
-        return context.contentResolver.query(
-            uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
-        )?.use { cursor ->
-            if (cursor.moveToFirst()) cursor.getString(0) else null
+    private fun detectFileType(uri: Uri, displayName: String?): String? {
+        val mime = context.contentResolver.getType(uri)?.lowercase()
+        val ext = displayName?.substringAfterLast('.', "")?.lowercase()
+        return when {
+            mime == "application/pdf" || ext == "pdf" -> "pdf"
+            mime == "application/epub+zip" || ext == "epub" -> "epub"
+            else -> null
         }
     }
 
-    private suspend fun extractAndSaveCover(uri: Uri, bookId: String): String? {
-        return try {
-            val absoluteUrl = uri.toUrl() as? AbsoluteUrl ?: return null
-
-            val assetTry = ReadiumInit.assetRetriever.retrieve(absoluteUrl)
-            if (assetTry is Try.Failure) return null
-            val asset = (assetTry as Try.Success).value
-
-            val pubTry = ReadiumInit.publicationOpener.open(asset, allowUserInteraction = false)
-            if (pubTry is Try.Failure) return null
-            val publication = (pubTry as Try.Success).value
-
-            try {
-                val bitmap = publication.cover() ?: return null
-                val file = File(context.filesDir, "covers/$bookId.jpg")
-                file.parentFile?.mkdirs()
-                FileOutputStream(file).use { out ->
-                    bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+    private fun extractPdfMetadata(uri: Uri, displayName: String?): Pair<String, String?> {
+        var pdfTitle = (displayName ?: "document.pdf").removeSuffix(".pdf")
+        var pdfAuthor: String? = null
+        try {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                PDDocument.load(stream).use { doc ->
+                    val info = doc.documentInformation
+                    info?.title?.takeIf { it.isNotBlank() }?.let { pdfTitle = it }
+                    pdfAuthor = info?.author?.takeIf { it.isNotBlank() }
                 }
-                file.absolutePath
-            } finally {
-                publication.close()
             }
         } catch (_: Exception) {
-            null
+            // Fallback to filename when PDF metadata cannot be parsed
         }
+        return pdfTitle to pdfAuthor
+    }
+
+    private fun resolveDisplayName(uri: Uri): String? {
+        val queried = context.contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+        return queried ?: uri.lastPathSegment?.substringAfterLast('/')
     }
 }

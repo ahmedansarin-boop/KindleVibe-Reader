@@ -1,26 +1,22 @@
 package com.kindlevibe.reader.ui.screens
 
-import android.view.MotionEvent
-import android.view.View
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,28 +38,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.fragment.app.FragmentActivity
-import androidx.fragment.app.FragmentContainerView
-import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kindlevibe.reader.reader.LocatorCodec
 import com.kindlevibe.reader.reader.PreferencesMapper
+import com.kindlevibe.reader.ui.components.BookAccessErrorView
+import com.kindlevibe.reader.ui.components.rememberRelinkBookLauncher
 import com.kindlevibe.reader.ui.utils.ImmersiveMode
 import com.kindlevibe.reader.viewmodel.ReaderViewModel
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import org.readium.r2.navigator.epub.EpubDefaults
-import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
-import org.readium.r2.navigator.epub.EpubPreferences
-import org.readium.r2.navigator.input.InputListener
-import org.readium.r2.navigator.input.TapEvent
-import org.readium.r2.shared.publication.Locator
-import org.readium.r2.shared.publication.Publication
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,25 +57,33 @@ fun ReaderScreen(
     onBack: () -> Unit,
     viewModel: ReaderViewModel = viewModel()
 ) {
-    val activity = LocalContext.current as FragmentActivity
-    val fragmentManager = activity.supportFragmentManager
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
-
     val publication by viewModel.publication.collectAsState()
     val book by viewModel.book.collectAsState()
     val openError by viewModel.openError.collectAsState()
-    val locator by viewModel.currentLocator.collectAsState()
+    val currentLocator by viewModel.currentLocator.collectAsState()
     val userPrefs by viewModel.userPrefs.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val searchResults by viewModel.searchResults.collectAsState()
     val isSearching by viewModel.isSearching.collectAsState()
     val bookmarks by viewModel.bookmarks.collectAsState()
-    val tocLinks = publication?.tableOfContents ?: emptyList()
 
-    var showOverlay by remember { mutableStateOf(false) }
+    var showOverlay by remember { mutableStateOf(true) }
     var showSearch by remember { mutableStateOf(false) }
     var showBookmarks by remember { mutableStateOf(false) }
+    var relinkError by remember { mutableStateOf<String?>(null) }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val activity = LocalContext.current as FragmentActivity
+    val fragmentManager = activity.supportFragmentManager
+
+    val relinkLauncher = rememberRelinkBookLauncher(
+        bookId = bookId,
+        onRelinked = {
+            relinkError = null
+            viewModel.loadBook(bookId)
+        },
+        onError = { relinkError = it }
+    )
 
     ImmersiveMode(active = !showOverlay)
 
@@ -100,6 +93,13 @@ fun ReaderScreen(
 
     DisposableEffect(Unit) {
         onDispose { viewModel.onReaderStop() }
+    }
+
+    val epubPrefs = remember(userPrefs) {
+        PreferencesMapper.toEpubPreferences(userPrefs)
+    }
+    val tocLinks = remember(publication) {
+        publication?.tableOfContents ?: emptyList()
     }
 
     ModalNavigationDrawer(
@@ -124,10 +124,17 @@ fun ReaderScreen(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             when {
-                openError != null -> {
-                    ReaderErrorScreen(
-                        message = openError!!,
-                        onBack = { viewModel.clearError(); onBack() }
+                openError != null || relinkError != null -> {
+                    BookAccessErrorView(
+                        message = relinkError ?: openError!!,
+                        onBack = {
+                            relinkError = null
+                            viewModel.clearError()
+                            onBack()
+                        },
+                        onRelinkClick = {
+                            relinkLauncher.launch(arrayOf("application/epub+zip", "application/octet-stream"))
+                        }
                     )
                 }
 
@@ -151,7 +158,7 @@ fun ReaderScreen(
                         "night" -> Color(0xFF111418)
                         "sepia" -> Color(0xFFF5E6C8)
                         "paper" -> Color(0xFFEDE0CC)
-                        else    -> Color(0xFFFAF8F5)
+                        else -> Color(0xFFFAF8F5)
                     }
 
                     Box(
@@ -159,37 +166,38 @@ fun ReaderScreen(
                             .fillMaxSize()
                             .background(bgColor)
                     ) {
-                    EpubReaderView(
-                        publication = publication!!,
-                        initialLocator = viewModel.getResumeLocator(),
-                        preferences = PreferencesMapper.toEpubPreferences(userPrefs),
-                        onLocatorChanged = { viewModel.onLocatorChanged(it) },
-                        onTap = { showOverlay = !showOverlay },
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(top = topPadding)
-                    )
+                        EpubReaderView(
+                            publication = publication!!,
+                            initialLocator = viewModel.getResumeLocator(),
+                            preferences = epubPrefs,
+                            onLocatorChanged = { viewModel.onLocatorChanged(it) },
+                            onTap = { showOverlay = !showOverlay },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(top = topPadding, bottom = 36.dp)
+                        )
                     }
 
-                    val progressText = locator?.locations?.progression
-                        ?.let { "${(it * 100).toInt()}%" } ?: "-%"
-                    val chapterTitle = locator?.title ?: ""
+                    val progress = currentLocator?.locations?.totalProgression ?: 0.0
+                    val progressText = "${(progress * 100).toInt()}%"
+                    val chapterTitle = currentLocator?.title
+
+                    val footerColor = when (userPrefs.theme) {
+                        "night" -> Color(0xFFD4CDBE).copy(alpha = 0.6f)
+                        else -> Color(0xFF555555).copy(alpha = 0.7f)
+                    }
 
                     Box(
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .background(Color.Black.copy(alpha = 0.0f))
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 24.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = if (chapterTitle.isNotBlank()) {
-                                "$chapterTitle - $progressText"
-                            } else {
-                                progressText
-                            },
+                            text = if (chapterTitle != null) "$chapterTitle - $progressText" else progressText,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                            color = footerColor,
                             modifier = Modifier.align(Alignment.Center)
                         )
                     }
@@ -207,6 +215,8 @@ fun ReaderScreen(
                             onFontSizeChange = { viewModel.updateFontSize(it) },
                             lineHeight = userPrefs.lineHeight,
                             onLineHeightChange = { viewModel.updateLineHeight(it) },
+                            pagedMode = userPrefs.pagedMode,
+                            onPagedModeChange = { viewModel.updatePagedMode(it) },
                             onSearchClick = { showSearch = true },
                             onBookmarkClick = { viewModel.addBookmark() },
                             onBookmarksListClick = { showBookmarks = true },
@@ -267,154 +277,6 @@ fun ReaderScreen(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun EpubReaderView(
-    publication: Publication,
-    initialLocator: Locator?,
-    preferences: EpubPreferences,
-    onLocatorChanged: (Locator) -> Unit,
-    onTap: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val activity = LocalContext.current as FragmentActivity
-    val fragmentManager = activity.supportFragmentManager
-    val containerId = remember { View.generateViewId() }
-    val navigatorState = remember { mutableStateOf<EpubNavigatorFragment?>(null) }
-
-    LaunchedEffect(preferences) {
-        navigatorState.value?.submitPreferences(preferences)
-    }
-
-    AndroidView(
-        factory = { ctx ->
-            FragmentContainerView(ctx).apply {
-                id = containerId
-                setOnTouchListener { v, event ->
-                    when (event.action) {
-                        MotionEvent.ACTION_DOWN,
-                        MotionEvent.ACTION_MOVE ->
-                            v.parent?.requestDisallowInterceptTouchEvent(true)
-                        MotionEvent.ACTION_UP,
-                        MotionEvent.ACTION_CANCEL ->
-                            v.parent?.requestDisallowInterceptTouchEvent(false)
-                    }
-                    false
-                }
-            }
-        },
-        modifier = modifier.fillMaxSize()
-    ) { _ ->
-        val existingFragment = fragmentManager.findFragmentByTag("epub_navigator")
-        val existingNavigator = existingFragment as? EpubNavigatorFragment
-
-        if (
-            existingNavigator != null &&
-            existingNavigator.isAdded &&
-            !existingNavigator.isDetached &&
-            existingNavigator.view != null &&
-            existingNavigator.id == containerId
-        ) {
-            navigatorState.value = existingNavigator
-            return@AndroidView
-        }
-
-        if (existingFragment != null) {
-            fragmentManager.beginTransaction()
-                .remove(existingFragment)
-                .commitNow()
-        }
-
-        val navigatorFactory = EpubNavigatorFactory(
-            publication = publication,
-            configuration = EpubNavigatorFactory.Configuration(
-                defaults = EpubDefaults(
-                    scroll = false,
-                    pageMargins = 1.0
-                )
-            )
-        )
-
-        fragmentManager.fragmentFactory = navigatorFactory.createFragmentFactory(
-            initialLocator = initialLocator,
-            initialPreferences = preferences,
-            listener = null
-        )
-
-        val fragment = fragmentManager.fragmentFactory
-            .instantiate(
-                ClassLoader.getSystemClassLoader(),
-                EpubNavigatorFragment::class.java.name
-            ) as EpubNavigatorFragment
-
-        fragmentManager.beginTransaction()
-            .setReorderingAllowed(true)
-            .replace(containerId, fragment, "epub_navigator")
-            .commitNow()
-
-        navigatorState.value = fragment
-
-        fragment.currentLocator
-            .onEach { location -> onLocatorChanged(location) }
-            .launchIn(activity.lifecycleScope)
-
-        try {
-            fragment.addInputListener(
-                object : InputListener {
-                    override fun onTap(event: TapEvent): Boolean {
-                        val width = activity.window.decorView.width.toFloat()
-                        return when {
-                            event.point.x < width * 0.30f -> {
-                                fragment.goBackward(animated = true)
-                                true
-                            }
-
-                            event.point.x > width * 0.70f -> {
-                                fragment.goForward(animated = true)
-                                true
-                            }
-
-                            else -> {
-                                onTap()
-                                true
-                            }
-                        }
-                    }
-                }
-            )
-        } catch (_: Exception) {
-            // Tap zones via overlay toggle only if API unavailable
-        }
-    }
-}
-
-@Composable
-fun ReaderErrorScreen(message: String, onBack: () -> Unit) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(32.dp)
-        ) {
-            androidx.compose.material3.Icon(
-                Icons.Outlined.ErrorOutline,
-                contentDescription = null,
-                modifier = Modifier.size(64.dp),
-                tint = MaterialTheme.colorScheme.error
-            )
-            Spacer(Modifier.height(16.dp))
-            Text("Can't open this book", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                message,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(24.dp))
-            androidx.compose.material3.Button(onClick = onBack) { Text("Go Back") }
         }
     }
 }

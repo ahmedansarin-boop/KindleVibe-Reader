@@ -8,11 +8,15 @@ import com.kindlevibe.reader.data.db.AppDb
 import com.kindlevibe.reader.data.db.BookmarkEntity
 import com.kindlevibe.reader.data.db.entities.BookEntity
 import com.kindlevibe.reader.data.prefs.UserPrefs
+import com.kindlevibe.reader.data.repo.BookStorage
 import com.kindlevibe.reader.data.repo.ReaderRepository
 import com.kindlevibe.reader.reader.LocatorCodec
 import com.kindlevibe.reader.reader.ReadiumInit
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +24,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
@@ -71,6 +76,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
 
     fun loadBook(bookId: String) {
         viewModelScope.launch(Dispatchers.IO) {
+            _openError.value = null
             val bookEntity = readerRepo.getBook(bookId)
             if (bookEntity == null) {
                 _openError.value = "Book not found."
@@ -82,10 +88,9 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
             db.bookDao().updateLastRead(bookId, System.currentTimeMillis())
 
             try {
-                val uri = android.net.Uri.parse(bookEntity.uri)
+                val uri = BookStorage.resolveReadableUri(getApplication(), bookEntity)
 
                 val absoluteUrl = uri.toUrl() as? org.readium.r2.shared.util.AbsoluteUrl
-                    as? org.readium.r2.shared.util.AbsoluteUrl
                     ?: run {
                         _openError.value = "Invalid book path."
                         return@launch
@@ -213,14 +218,13 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     // Called by navigator on every page turn
     fun onLocatorChanged(locator: Locator) {
         _currentLocator.value = locator
-        val progress = locator.locations.progression ?: 0.0
+        val progress = locator.locations.totalProgression ?: locator.locations.progression ?: 0.0
         // Debounce DB save: only write after 3 seconds of no changes
         saveJob?.cancel()
         saveJob = viewModelScope.launch(Dispatchers.IO) {
             delay(3000)
             val bookId = _book.value?.id ?: return@launch
             readerRepo.saveLocator(bookId, locator)
-            db.bookDao().updateProgress(bookId, progress)
         }
     }
 
@@ -233,22 +237,25 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         val bookId  = _book.value?.id ?: return
         val seconds = (System.currentTimeMillis() - readingStartTime) / 1000
         val locator = _currentLocator.value
-        val locatorProgress = locator?.locations?.progression ?: 0.0
+        val locatorProgress = locator?.locations?.totalProgression
+            ?: locator?.locations?.progression
+            ?: 0.0
 
-        if (seconds > 5) {
-            viewModelScope.launch(Dispatchers.IO) {
-                db.bookDao().addReadingTime(bookId, seconds)
-                if (locatorProgress <= 0.0) {
-                    // Some EPUBs report 0 progression for long-form HTML chapters.
-                    // Persist a minimal started progress so cards can reflect active reading state.
-                    db.bookDao().updateProgress(bookId, 0.01)
+        // Run persistence outside cancellable VM lifecycle so quick Back navigation never drops writes.
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            withContext(NonCancellable) {
+                if (seconds > 5) {
+                    db.bookDao().addReadingTime(bookId, seconds)
+                    if (locatorProgress <= 0.0) {
+                        // Some EPUBs report 0 progression for long-form HTML chapters.
+                        // Persist a minimal started progress so cards can reflect active reading state.
+                        db.bookDao().updateProgress(bookId, 0.01)
+                    }
+                }
+                if (locator != null) {
+                    readerRepo.saveLocator(bookId, locator)
                 }
             }
-        }
-
-        locator ?: return
-        viewModelScope.launch(Dispatchers.IO) {
-            readerRepo.saveLocator(bookId, locator)
         }
     }
 
@@ -275,6 +282,12 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun updatePagedMode(paged: Boolean) {
+        viewModelScope.launch {
+            prefsStore.updatePagedMode(paged)
+        }
+    }
+
     fun resetForReopen() {
         // If publication is already loaded, do nothing.
         if (_publication.value != null) return
@@ -284,10 +297,13 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         super.onCleared()
-        // Avoid immediate close on clear to prevent stale-fragment blank states during quick reopen.
-        viewModelScope.launch(Dispatchers.IO) {
-            _publication.value?.close()
-            _publication.value = null
+        saveJob?.cancel()
+        val pubToClose = _publication.value
+        _publication.value = null
+        if (pubToClose != null) {
+            CoroutineScope(Dispatchers.IO).launch {
+                runCatching { pubToClose.close() }
+            }
         }
     }
 }

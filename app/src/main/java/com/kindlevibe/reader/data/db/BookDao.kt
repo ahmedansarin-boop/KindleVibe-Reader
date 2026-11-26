@@ -52,18 +52,24 @@ interface BookDao {
     @Query("UPDATE books SET lastLocatorJson = :json, progress = :progress, lastProgress = :progress WHERE id = :id")
     suspend fun updateLocator(id: String, json: String, progress: Double)
 
+    @Query("UPDATE books SET uri = :uri WHERE id = :id")
+    suspend fun updateUri(id: String, uri: String)
+
     @Query("""
         UPDATE books 
         SET lastReadPage = :page,
             lastFontSize = :fontSize,
-            lastTheme = :theme
+            lastTheme = :theme,
+            progress = :progress,
+            lastProgress = :progress
         WHERE id = :bookId
     """)
     suspend fun updateReadingState(
         bookId: String,
         page: Int,
         fontSize: Float,
-        theme: String
+        theme: String,
+        progress: Double = 0.0
     )
 
     @Query("""

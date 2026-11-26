@@ -27,7 +27,7 @@ object PreferencesMapper {
             lineHeight      = prefs.lineHeight.toDouble(),
             pageMargins     = prefs.pageMargins.toDouble(),
             publisherStyles = false,
-            scroll          = false
+            scroll          = !prefs.pagedMode
         )
     }
 }

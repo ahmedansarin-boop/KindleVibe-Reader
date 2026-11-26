@@ -12,7 +12,7 @@ class ReaderRepository(private val bookDao: BookDao) {
 
     suspend fun saveLocator(bookId: String, locator: Locator) {
         val json     = LocatorCodec.encode(locator)
-        val progress = locator.locations.progression ?: 0.0
+        val progress = locator.locations.totalProgression ?: locator.locations.progression ?: 0.0
         bookDao.updateLocator(bookId, json, progress)
     }
 

@@ -47,6 +47,39 @@ object PdfTextExtractor {
     }
 
     /**
+     * Extracts text in 20-page batches and optionally runs [SmartReflowEngine].
+     */
+    fun extractBlocks(
+        context: Context,
+        uri: Uri,
+        smartReflow: Boolean
+    ): List<SmartReflowEngine.TextBlock> {
+        val stream = context.contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("Could not open file.")
+        return stream.use { input ->
+            PDDocument.load(input).use { doc ->
+                val total = doc.numberOfPages
+                val stripper = PDFTextStripper()
+                val sb = StringBuilder()
+                var start = 1
+                while (start <= total) {
+                    val end = minOf(start + 19, total)
+                    stripper.startPage = start
+                    stripper.endPage = end
+                    sb.append(stripper.getText(doc).trim()).append("\n\n")
+                    start = end + 1
+                }
+                val extracted = sb.toString().trim()
+                when {
+                    extracted.isBlank() -> emptyList()
+                    smartReflow -> SmartReflowEngine.process(extracted)
+                    else -> listOf(SmartReflowEngine.TextBlock.Paragraph(extracted))
+                }
+            }
+        }
+    }
+
+    /**
      * Converts extracted pages into a single HTML string
      * that can be rendered in a WebView in book style.
      * Applies chapter breaks between pages.

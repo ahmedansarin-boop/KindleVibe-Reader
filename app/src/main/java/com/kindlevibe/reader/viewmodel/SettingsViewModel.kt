@@ -1,22 +1,45 @@
 package com.kindlevibe.reader.viewmodel
 
 import androidx.lifecycle.ViewModel
-import com.kindlevibe.reader.data.repo.BookmarkRepository
-import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.lifecycle.viewModelScope
+import com.kindlevibe.reader.core.KindleVibeApp
+import com.kindlevibe.reader.data.prefs.UserPrefs
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
-class SettingsViewModel(
-    private val bookmarkRepository: BookmarkRepository = BookmarkRepository()
-) : ViewModel() {
-    
-    private val _uiState = MutableStateFlow(SettingsUiState())
-    val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
-    
-    // Settings ViewModel implementation to be added
+class SettingsViewModel : ViewModel() {
+
+    private val prefsStore = KindleVibeApp.prefsStore
+
+    val userPrefs: StateFlow<UserPrefs> = prefsStore.prefsFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = UserPrefs("day", 1.0f, 1.4f, 1.0f, true)
+    )
+
+    fun updateTheme(theme: String) {
+        viewModelScope.launch { prefsStore.updateTheme(theme) }
+    }
+
+    fun updateFontSize(size: Float) {
+        viewModelScope.launch { prefsStore.updateFontSize(size) }
+    }
+
+    fun updateLineHeight(height: Float) {
+        viewModelScope.launch { prefsStore.updateLineHeight(height) }
+    }
+
+    fun updatePageMargins(margins: Float) {
+        viewModelScope.launch { prefsStore.updatePageMargins(margins) }
+    }
+
+    fun updatePagedMode(paged: Boolean) {
+        viewModelScope.launch { prefsStore.updatePagedMode(paged) }
+    }
+
+    fun resetDefaults() {
+        viewModelScope.launch { prefsStore.resetAll() }
+    }
 }
-
-data class SettingsUiState(
-    val isLoading: Boolean = false,
-    val error: String? = null
-)

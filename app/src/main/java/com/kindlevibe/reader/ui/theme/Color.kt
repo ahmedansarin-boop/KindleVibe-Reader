@@ -2,35 +2,45 @@ package com.kindlevibe.reader.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// ── Brand Palette ──────────────────────────────────
-val InkBlue        = Color(0xFF1B2B4B)   // deep navy
-val InkBlueDark    = Color(0xFF0F1C32)
-val GoldAccent     = Color(0xFFD4A843)   // warm gold
-val GoldLight      = Color(0xFFEDD07A)
-val CreamWhite     = Color(0xFFF8F4EF)
-val SoftGray       = Color(0xFFE8E4DF)
+// ── Brand & Editorial Palette ──────────────────────
+val InkBlue         = Color(0xFF18263E)
+val InkBlueDark     = Color(0xFF0E1726)
+val GoldAccent      = Color(0xFFB8862D)
+val GoldLight       = Color(0xFFE0B45A)
+val CreamWhite      = Color(0xFFF7F4EE)
+val SoftGray        = Color(0xFFE8E2D7)
 
-// ── Surface Palette ────────────────────────────────
-val SurfaceLight   = Color(0xFFFFFBF7)
-val SurfaceDark    = Color(0xFF121820)
-val CardLight      = Color(0xFFFFFFFF)
-val CardDark       = Color(0xFF1E2732)
+// ── Surface & Hairline Palette ─────────────────────
+val SurfaceLight    = Color(0xFFF7F4EE)
+val SurfaceDark     = Color(0xFF0E1319)
+val CardLight       = Color(0xFFFFFFFF)
+val CardDark        = Color(0xFF171F28)
+val HairlineLight   = Color(0xFFE4DDD0)
+val HairlineDark    = Color(0xFF283341)
 
 // ── Text Palette ───────────────────────────────────
-val TextPrimary    = Color(0xFF1A1A2E)
-val TextSecondary  = Color(0xFF6B7280)
-val TextOnDark     = Color(0xFFE8EDF5)
-val TextMuted      = Color(0xFF9CA3AF)
+val TextPrimary     = Color(0xFF171D26)
+val TextSecondary   = Color(0xFF5F6875)
+val TextOnDark      = Color(0xFFECE7DD)
+val TextMuted       = Color(0xFF9AA3B0)
+
+// ── Book Spine Tones ───────────────────────────────
+val EpubSpineStart  = Color(0xFF1B4332)
+val EpubSpineEnd    = Color(0xFF2D6A4F)
+val PdfSpineStart   = Color(0xFF18263E)
+val PdfSpineEnd     = Color(0xFF2A426B)
 
 // ── Status ─────────────────────────────────────────
-val Success        = Color(0xFF10B981)
-val Warning        = Color(0xFFF59E0B)
-val Error          = Color(0xFFEF4444)
+val Success         = Color(0xFF15803D)
+val Warning         = Color(0xFFD97706)
+val Error           = Color(0xFFDC2626)
 
 // ── Reader Themes ──────────────────────────────────
-val ReaderDayBg    = Color(0xFFFAF8F5)
-val ReaderDayText  = Color(0xFF1A1208)
-val ReaderNightBg  = Color(0xFF111418)
-val ReaderNightText= Color(0xFFD4CDBE)
-val ReaderSepiaBg  = Color(0xFFF5E6C8)
-val ReaderSepiaText= Color(0xFF3B2E1A)
+val ReaderDayBg     = Color(0xFFFAF8F5)
+val ReaderDayText   = Color(0xFF1A1208)
+val ReaderPaperBg   = Color(0xFFEDE0CC)
+val ReaderPaperText = Color(0xFF2C1F0E)
+val ReaderSepiaBg   = Color(0xFFF5E6C8)
+val ReaderSepiaText = Color(0xFF3B2E1A)
+val ReaderNightBg   = Color(0xFF111418)
+val ReaderNightText = Color(0xFFD4CDBE)
